@@ -9,6 +9,7 @@ A printed plastic signet ring that houses a small, purchased **NTAG213** tag. Th
 | Parametric source (OpenSCAD) | [`nfc_ring.scad`](nfc_ring.scad) |
 | Ring body, US sizes 5–11, 12 mm tag | [`stl/nfc_ring_body_us*_tag12mm.stl`](stl/) |
 | Cover, 12 mm tag | [`stl/nfc_ring_cover_tag12mm.stl`](stl/nfc_ring_cover_tag12mm.stl) |
+| **Sculpted chrome-style designs** | [`sculpted/`](sculpted/) |
 | Rebuild all STLs and images | [`build.sh`](build.sh) |
 
 The included STLs assume a **12 mm × 0.6 mm round tag**. **Buy your tag first, measure it, then regenerate** (see [Fit the model to your tag](#2-fit-the-model-to-your-tag)).
