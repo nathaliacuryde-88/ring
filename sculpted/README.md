@@ -30,6 +30,8 @@ Slim is lighter on the hand, but a smaller tag reads from less far away. Both as
 | --- | --- | --- | --- | --- | --- | --- |
 | Inside width (mm) | 15.7 | 16.5 | 17.3 | 18.1 | 18.9 | 19.8 |
 
+`swell-slim_20.0mm_*` is an exact 20.0 mm version (about US 10.3), face 24.5 x 16.4 mm. `fit_bands_18-20.5mm.stl` holds six plain bands for checking size first; the notches count up from 18.0 mm in 0.5 mm steps (`fit_bands.py` rebuilds it).
+
 Order of work:
 
 1. Measure the inside width of a ring that already fits. Bore = that size + 0.2 mm.
