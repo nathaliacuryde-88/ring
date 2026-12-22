@@ -42,7 +42,7 @@ def cut_front(ob):
     bpy.ops.object.shade_flat()
 
 
-def render_inside(sc, cam, name, ob, out, tag_z):
+def render_inside(sc, cam, name, ob, out, stl, tag_z):
     """Cutaway from the hand side: body, tag below its pocket, plug below that."""
     ob.data.materials[0] = matte("grey", (0.62, 0.62, 0.64))
     cut_front(ob)
@@ -50,7 +50,7 @@ def render_inside(sc, cam, name, ob, out, tag_z):
                                         location=(0, 0, tag_z - 4.2))
     tag = bpy.context.object
     tag.data.materials.append(matte("tag", (0.95, 0.50, 0.05)))
-    bpy.ops.wm.stl_import(filepath=f"{HERE}/stl/{name}_plug.stl")
+    bpy.ops.wm.stl_import(filepath=f"{stl}/{name}_plug.stl")
     plug = bpy.context.object
     plug.location = (0, 0, -7.5)
     plug.data.materials.append(matte("plug", (0.10, 0.28, 0.45)))
@@ -64,6 +64,35 @@ def render_inside(sc, cam, name, ob, out, tag_z):
         bpy.data.objects.remove(x)
 
 
+def render_worn(sc, cam, name, out):
+    """Ring on a plain display finger, for scale (fits a US 7 bore)."""
+    prof = [(-60, 9.6), (-25, 8.9), (-8, 8.5), (0, 8.4), (10, 8.4), (22, 8.9), (28, 8.8),
+            (40, 7.8), (50, 7.5), (58, 6.9), (62, 5.6), (64.5, 3.6), (65.5, 0.01)]
+    n, vs, fs = 96, [], []
+    for y, r in prof:
+        for i in range(n):
+            a = 2 * math.pi * i / n
+            vs.append((r * math.cos(a), y, 0.94 * r * math.sin(a)))
+    for j in range(len(prof) - 1):
+        for i in range(n):
+            k = (i + 1) % n
+            fs.append((j * n + i, j * n + k, (j + 1) * n + k, (j + 1) * n + i))
+    me = bpy.data.meshes.new("finger")
+    me.from_pydata(vs, [], fs)
+    fin = bpy.data.objects.new("finger", me)
+    bpy.context.collection.objects.link(fin)
+    fin.modifiers.new("s", "SUBSURF").render_levels = 2
+    me.shade_smooth()
+    me.materials.append(matte("form", (0.80, 0.70, 0.62)))
+    cam.location = Vector((16, -40, 104))
+    cam.rotation_euler = (Vector((0, 7, 2)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    lens, cam.data.lens = cam.data.lens, 85
+    sc.render.filepath = f"{out}/{name}_worn.png"
+    bpy.ops.render.render(write_still=True)
+    cam.data.lens = lens
+    bpy.data.objects.remove(fin)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("designs", nargs="*")
@@ -71,10 +100,12 @@ def main():
     ap.add_argument("--samples", type=int, default=96)
     ap.add_argument("--inside", action="store_true",
                     help="also render the tag, plug and pocket from the finger side")
+    ap.add_argument("--worn", action="store_true", help="also render on a finger form")
+    ap.add_argument("--stl", default=os.path.join(HERE, "stl"))
     ap.add_argument("--out", default=os.path.join(HERE, "images"))
     o = ap.parse_args()
     names = o.designs or sorted(os.path.basename(p)[:-9]
-                                for p in glob.glob(f"{HERE}/stl/*_body.stl"))
+                                for p in glob.glob(f"{o.stl}/*_body.stl"))
     os.makedirs(o.out, exist_ok=True)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -136,7 +167,7 @@ def main():
     sc.camera = cam
 
     for name in names:
-        bpy.ops.wm.stl_import(filepath=f"{HERE}/stl/{name}_body.stl")
+        bpy.ops.wm.stl_import(filepath=f"{o.stl}/{name}_body.stl")
         ob = bpy.context.object
         ob.data.materials.append(chrome)
         bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
@@ -146,8 +177,10 @@ def main():
             cam.rotation_euler = (aim - cam.location).to_track_quat("-Z", "Y").to_euler()
             sc.render.filepath = f"{o.out}/{name}_{view}.png"
             bpy.ops.render.render(write_still=True)
+        if o.worn:
+            render_worn(sc, cam, name, o.out)
         if o.inside:
-            render_inside(sc, cam, name, ob, o.out, tag_z=10.0)
+            render_inside(sc, cam, name, ob, o.out, o.stl, tag_z=10.0)
         bpy.data.objects.remove(ob)
 
 

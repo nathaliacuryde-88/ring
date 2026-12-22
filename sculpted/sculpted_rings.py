@@ -128,16 +128,21 @@ def shell():
 
 def swell():
     """A single S-shaped crest: one side falls away, the other is hollowed."""
+    def edge(x):
+        # Full where the crest runs off the edge, drawn in at the other corner.
+        return 8.1 + 1.3 * bump(x, 4.6, 3.6) - 2.3 * smoothstep(-2.5, -12, x) \
+            - 1.2 * smoothstep(7, 14, x)
+
     def outline(x):
-        return (8.3 + 0.9 * bump(x, 3.8, 3.0), -(8.0 + 1.5 * bump(x, -3.2, 3.6)))
+        return edge(x), -edge(-x)
 
     def relief(x, y):
-        d = x - 4.4 * np.sin(y / 5.4)
-        steep = -2.1 * (1 - np.exp(-np.clip(d, 0, None) / 1.9)) \
-            + 1.5 * smoothstep(3.0, 9.5, d)
-        easy = -1.5 * np.sin(np.pi * np.clip(-d / 11.0, 0, 1)) ** 1.0
+        d = (x - 4.9 * np.sin(y / 5.6)) * 0.9           # signed distance from crest
+        steep = -1.9 * (1 - np.exp(-np.clip(d, 0, None) / 1.5)) \
+            + 1.5 * smoothstep(2.5, 9.0, d)
+        easy = -1.75 * np.sin(np.pi * np.clip(-d / 10.0, 0, 1) ** 0.85)
         return np.where(d > 0, steep, easy)
-    return outline, relief, 0.42
+    return outline, relief, 0.34
 
 
 DESIGNS = dict(fold=fold, tide=tide, melt=melt, press=press, shell=shell, swell=swell)
@@ -160,7 +165,8 @@ def grid_mesh(outer, inner):
     return mesh
 
 
-def skins(design, r_in, lift):
+def skins(design, r_in, lift, k=1.0):
+    # k scales the sculpted top, so a smaller tag gives a smaller face.
     outline, relief, soft = design()
     th = np.linspace(-np.pi, np.pi, NT, endpoint=False)
     c, s = np.cos(th), np.sin(th)
@@ -168,12 +174,12 @@ def skins(design, r_in, lift):
     # Band profile: rounded-square crown on top, plain round band at the palm.
     zt, xt = r_in + lift, r_in + 2.3
     crown = ((np.abs(c) / zt) ** 3 + (np.abs(s) / xt) ** 3) ** (-1 / 3)
-    k = smoothstep(-0.55, 0.45, c)
-    base = (r_in + 1.9) * (1 - k) + crown * k
+    m = smoothstep(-0.55, 0.45, c)
+    base = (r_in + 1.9) * (1 - m) + crown * m
 
     # Edges of the ring, following the design's outline over the top.
     x_top = (r_in + 2.8) * th                           # arc length from the top
-    tip, hand = outline(x_top)
+    tip, hand = (k * q for q in outline(x_top / k))
     e = smoothstep(-0.60, 0.97, c)
     tip, hand = 2.4 * (1 - e) + tip * e, -2.4 * (1 - e) + hand * e
     tip, hand = (gaussian_filter(q, 5, mode="wrap") for q in (tip, hand))
@@ -182,7 +188,7 @@ def skins(design, r_in, lift):
     v = 0.6 * v + 0.4 * np.linspace(-1, 1, NV)
     y = (tip + hand)[:, None] / 2 + (tip - hand)[:, None] / 2 * v[None]
     x = np.repeat(x_top[:, None], NV, 1)
-    g = relief(x, y) * smoothstep(-0.10, 0.62, c)[:, None]
+    g = k * relief(x / k, y / k) * smoothstep(-0.10, 0.62, c)[:, None]
     sig = soft / np.array([2 * np.pi * r_in / NT, 17 / NV])
     g = gaussian_filter(g, sig, mode=("wrap", "nearest"))
 
@@ -195,8 +201,8 @@ def skins(design, r_in, lift):
     return xyz(r), xyz(np.repeat(bore[None], NT, 0))
 
 
-def slim(mesh, tol=0.004):
-    """Merge needless triangles (4 micron tolerance) to keep STLs small."""
+def slim(mesh, tol=0.006):
+    """Merge needless triangles (6 micron tolerance) to keep STLs small."""
     m = manifold3d.Manifold(manifold3d.Mesh(mesh.vertices.astype(np.float32),
                                             mesh.faces.astype(np.uint32)))
     q = m.simplify(tol).to_mesh()
@@ -207,6 +213,8 @@ def build(design, r_in, tag_d, tag_t, floor=0.8, ceiling=0.9):
     pr, qr = tag_d / 2 + 0.2, tag_d / 2 + 0.55          # tag pocket / plug hole
     z0, z1 = r_in + floor, r_in + floor + tag_t + 0.15  # plug top / pocket top
 
+    k = min(1.0, (tag_d + 4.5) / 16.5)
+
     a = np.linspace(0, 2 * np.pi, 72)
     disc = np.concatenate([np.stack([q * np.cos(a), q * np.sin(a), np.full(72, z1)], -1)
                            for q in np.linspace(0.3, pr, 12)])
@@ -215,7 +223,7 @@ def build(design, r_in, tag_d, tag_t, floor=0.8, ceiling=0.9):
 
     lift = 2.6                                          # raise crown until safe
     while True:
-        outer, inner = skins(design, r_in, lift)
+        outer, inner = skins(design, r_in, lift, k)
         tree = cKDTree(outer.reshape(-1, 3))
         roof = tree.query(disc)[0].min()
         if roof >= ceiling or lift > 7:
@@ -228,11 +236,16 @@ def build(design, r_in, tag_d, tag_t, floor=0.8, ceiling=0.9):
         m = cyl(radius=rad, height=hi - lo, sections=160)
         m.apply_translation([0, 0, (lo + hi) / 2])
         return m
+    def keyed(rad, lo, hi, gap=0.0):
+        """Round plug with a rib on each side, so it only fits lined up."""
+        rib = trimesh.creation.box([2 * (rad + 0.6), 2.0 - 2 * gap, hi - lo])
+        rib.apply_translation([0, 0, (lo + hi) / 2])
+        return trimesh.boolean.union([rod(rad, lo, hi), rib], engine="manifold")
     ring = grid_mesh(outer, inner)
-    body = trimesh.boolean.difference([ring, rod(qr, 0, z0), rod(pr, 0, z1)], engine="manifold")
+    body = trimesh.boolean.difference([ring, keyed(qr, 0, z0), rod(pr, 0, z1)], engine="manifold")
     bore = cyl(radius=r_in + 0.05, height=60, sections=360)
     bore.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]))
-    plug = trimesh.boolean.difference([rod(qr - 0.1, 0.5 * r_in, z0), bore], engine="manifold")
+    plug = trimesh.boolean.difference([keyed(qr - 0.1, 0.3 * r_in, z0, 0.1), bore], engine="manifold")
     plug = max(plug.split(), key=lambda m: m.centroid[2])
 
     body = slim(body)
