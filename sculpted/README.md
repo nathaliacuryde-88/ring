@@ -17,7 +17,7 @@ Six rings in the style of a chunky polished-chrome statement ring: scooped facet
 
 ![Swell and Swell Slim](images/swell_sheet.jpg)
 
-Print files for US 5-10 are in [`swell/`](swell/); `build_swell.sh` rebuilds them.
+Print files for US 5-10 (Slim also in half sizes) are in [`swell/`](swell/); `build_swell.sh` rebuilds them.
 
 | Version | Tag | Face at US 7 | Height above finger |
 | --- | --- | --- | --- |
